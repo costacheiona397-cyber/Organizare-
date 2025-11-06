@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Organizare Școală - PWA</title>
+  <style>
+    :root{
+      --turquoise-dark:#0e6f79;
+      --card-bg: rgba(255,255,255,0.06);
+      --accent: #19c2c9;
+      --white: #ffffff;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;background:var(--turquoise-dark);color:var(--white)}
+    .app{max-width:980px;margin:24px auto;padding:18px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:26px;margin:0}
+    .card{background:var(--card-bg);backdrop-filter:blur(6px);padding:12px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,0.25)}
+    .form-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:8px;align-items:center}
+    input,select{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:transparent;color:var(--white);outline:none}
+    input[type=date]{padding:8px}
+    button.add{background:var(--accent);border:none;color:#003; padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+    table{width:100%;border-collapse:collapse;margin-top:12px;color:var(--white)}
+    th,td{padding:10px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.04)}
+    th{opacity:0.9}
+    .week-badge{background:rgba(0,0,0,0.18);padding:6px 10px;border-radius:8px;display:inline-block}
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.08);padding:8px 10px;border-radius:8px;color:var(--white);cursor:pointer}
+    .small{font-size:13px;opacity:0.9}
+    .empty{opacity:0.85;padding:16px;text-align:center}
+    @media(max-width:720px){
+      .form-grid{grid-template-columns:1fr;grid-auto-rows:min-content}
+      header{flex-direction:column;align-items:flex-start;gap:10px}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Organizare Școală</h1>
+      <div class="controls">
+        <button id="clearAll" class="btn small">Șterge toate</button>
+        <button id="exportBtn" class="btn small">Export JSON</button>
+        <button id="installBtn" class="btn small" style="display:none">Instalează</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="form-grid">
+        <input id="week" placeholder="Săptămâna (ex: Săpt. 42)" />
+        <input id="deadline" type="date" />
+        <input id="subject" placeholder="Materia" />
+        <select id="type">
+          <option value="">Tip (temă, proiect, portofoliu, test, de învățat)</option>
+          <option>temă</option>
+          <option>proiect</option>
+          <option>portofoliu</option>
+          <option>test</option>
+          <option>de învățat</option>
+        </select>
+        <button id="addBtn" class="add">+</button>
+      </div>
+    </section>
+
+    <section id="list" class="card" style="margin-top:12px">
+      <div id="tableContainer"></div>
+    </section>
+
+    <p class="small" style="margin-top:10px;opacity:0.95">Aplicație offline (PWA). Datele se salvează local în browser.</p>
+  </div>
+
+  <script>
+    // Simple PWA task manager using localStorage
+    const STORAGE_KEY = 'organizare_scoala_tasks_v1';
+    const weekEl = document.getElementById('week');
+    const deadlineEl = document.getElementById('deadline');
+    const subjectEl = document.getElementById('subject');
+    const typeEl = document.getElementById('type');
+    const addBtn = document.getElementById('addBtn');
+    const tableContainer = document.getElementById('tableContainer');
+    const clearAll = document.getElementById('clearAll');
+    const exportBtn = document.getElementById('exportBtn');
+    const installBtn = document.getElementById('installBtn');
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch(e){
+        console.error(e);
+        return [];
+      }
+    }
+    function save(tasks){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      render();
+    }
+
+    function addTask(){
+      const week = weekEl.value.trim();
+      const deadline = deadlineEl.value;
+      const subject = subjectEl.value.trim();
+      const type = typeEl.value.trim();
+      if(!week || !deadline || !subject || !type){
+        alert('Completează toate câmpurile înainte de a adăuga.');
+        return;
+      }
+      const tasks = load();
+      tasks.push({id:Date.now(), week, deadline, subject, type});
+      save(tasks);
+      weekEl.value=''; deadlineEl.value=''; subjectEl.value=''; typeEl.value='';
+    }
+
+    function removeTask(id){
+      let tasks = load();
+      tasks = tasks.filter(t => t.id !== id);
+      save(tasks);
+    }
+
+    function clearTasks(){
+      if(!confirm('Ești sigur că vrei să ștergi toate intrările?')) return;
+      localStorage.removeItem(STORAGE_KEY);
+      render();
+    }
+
+    function exportJSON(){
+      const tasks = load();
+      const blob = new Blob([JSON.stringify(tasks, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'organizare_scoala_tasks.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function render(){
+      const tasks = load();
+      if(tasks.length === 0){
+        tableContainer.innerHTML = '<div class="empty">Nu există sarcini. Adaugă una cu butonul +.</div>';
+        return;
+      }
+      // group by week (preserve order)
+      const groups = {};
+      for(const t of tasks){
+        (groups[t.week] ??= []).push(t);
+      }
+      const weeks = Object.keys(groups);
+      let html = '';
+      for(const w of weeks){
+        html += `<div style="margin-bottom:12px">
+                   <div class="week-badge">${w}</div>
+                   <table>
+                     <thead><tr><th>Data scadentă</th><th>Materia</th><th>Ce e de făcut</th><th></th></tr></thead>
+                     <tbody>`;
+        for(const it of groups[w]){
+          html += `<tr>
+                     <td>${it.deadline}</td>
+                     <td>${escapeHtml(it.subject)}</td>
+                     <td>${escapeHtml(it.type)}</td>
+                     <td><button class="btn small" onclick="removeTask(${it.id})">Șterge</button></td>
+                   </tr>`;
+        }
+        html += `</tbody></table></div>`;
+      }
+      tableContainer.innerHTML = html;
+    }
+
+    // small helper
+    function escapeHtml(s){
+      return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    }
+
+    // init
+    addBtn.addEventListener('click', addTask);
+    clearAll.addEventListener('click', clearTasks);
+    exportBtn.addEventListener('click', exportJSON);
+    // expose removeTask to window for inline onclick
+    window.removeTask = removeTask;
+
+    render();
+
+    // Install prompt handling
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = 'inline-block';
+    });
+    installBtn.addEventListener('click', async () => {
+      if(!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = 'none';
+    });
+
+  </script>
+
+  <script>
+    // register service worker
+    if('serviceWorker' in navigator){
+      navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW registration failed', err));
+    }
+  </script>
+</body>
+</html>
